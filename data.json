@@ -1,0 +1,62 @@
+{
+  "adminPassword": "Bhagya@123",
+  "activeEventId": "evt-1",
+  "events": [
+    {
+      "id": "evt-1",
+      "name": "Nexity Food & Music Fest 2026",
+      "active": true
+    }
+  ],
+  "outlets": [
+    {
+      "id": "out-1",
+      "eventId": "evt-1",
+      "name": "Chai & Snacks Counter",
+      "username": "chai",
+      "password": "123"
+    },
+    {
+      "id": "out-2",
+      "eventId": "evt-1",
+      "name": "Biryani & Grill House",
+      "username": "biryani",
+      "password": "123"
+    },
+    {
+      "id": "out-1795955093748",
+      "eventId": "evt-1",
+      "name": "nom nom",
+      "username": "nomnom123",
+      "password": "9854"
+    }
+  ],
+  "menu": [
+    {
+      "id": "m-1795955200784",
+      "eventId": "evt-1",
+      "outletId": "out-1795955093748",
+      "name": "cold  cofee",
+      "price": 20,
+      "available": true
+    },
+    {
+      "id": "m-1795955232233",
+      "eventId": "evt-1",
+      "outletId": "out-2",
+      "name": "biryani",
+      "price": 100,
+      "available": true
+    },
+    {
+      "id": "m-1795955247509",
+      "eventId": "evt-1",
+      "outletId": "out-1795955093748",
+      "name": "fried rice",
+      "price": 200,
+      "available": true
+    }
+  ],
+  "orders": [],
+  "tokenCounter": 100
+}

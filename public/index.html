@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Food & Drinks Ordering</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #f4f6f8; color: #1f2937; }
+    header { background: #111827; color: #fff; padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+    header h1 { margin: 0; font-size: 1.2rem; }
+    nav button { background: #374151; color: #fff; border: none; padding: 8px 12px; border-radius: 6px; cursor: pointer; margin-left: 6px; }
+    nav button.active { background: #2563eb; }
+    .container { max-width: 960px; margin: 20px auto; padding: 0 16px; }
+    .card { background: #fff; border-radius: 10px; padding: 18px; margin-bottom: 16px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+    .btn { background: #2563eb; color: #fff; border: none; padding: 9px 14px; border-radius: 6px; cursor: pointer; font-weight: 600; }
+    .btn-green { background: #16a34a; }
+    .btn-red { background: #dc2626; }
+    .btn-gray { background: #4b5563; }
+    .btn-sm { padding: 5px 10px; font-size: 0.85rem; }
+    input, select { width: 100%; padding: 9px; margin: 6px 0 12px; border: 1px solid #d1d5db; border-radius: 6px; }
+    .badge { display: inline-block; padding: 3px 8px; border-radius: 12px; font-size: 0.78rem; font-weight: 600; }
+    .badge-pending { background: #fef3c7; color: #92400e; }
+    .badge-paid { background: #dcfce7; color: #166534; }
+    .badge-status { background: #dbeafe; color: #1e40af; }
+    .hidden { display: none; }
+    .menu-row { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #f3f4f6; padding: 10px 0; gap: 10px; }
+    .token-box { background: #ecfdf5; border: 2px solid #10b981; padding: 16px; border-radius: 10px; margin-bottom: 16px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>Food & Drinks Ordering</h1>
+  <nav>
+    <button id="tabGuest" class="active" onclick="showTab('guest')">Guest Menu</button>
+    <button id="tabOutlet" onclick="showTab('outlet')">Outlet Login</button>
+    <button id="tabAdmin" onclick="showTab('admin')">Master Admin</button>
+  </nav>
+</header>
+
+<div class="container">
+
+  <!-- ================= GUEST PANEL ================= -->
+  <div id="panelGuest">
+    <div id="orderConfirmation" class="token-box hidden"></div>
+
+    <div class="card">
+      <h3>1. Select Food & Drinks</h3>
+      <div id="menuContainer">Loading menu...</div>
+    </div>
+
+    <div class="card">
+      <h3>2. Your Cart & Details (Pay at Counter)</h3>
+      <div id="cartItems">Cart is empty.</div>
+      <p><strong>Total Amount: ₹<span id="cartTotal">0</span></strong> <span class="badge badge-pending">Pay Manually at Counter</span></p>
+      <input type="text" id="guestName" placeholder="Your Name *" required />
+      <input type="text" id="guestPhone" placeholder="Mobile Number (Optional)" />
+      <input type="text" id="tableOrNote" placeholder="Table No. / Pickup Note (Optional)" />
+      <button class="btn btn-green" style="width:100%; font-size:1rem;" onclick="placeOrder()">Place Order Now</button>
+    </div>
+  </div>
+
+  <!-- ================= OUTLET PANEL ================= -->
+  <div id="panelOutlet" class="hidden">
+    <div id="outletLoginBox" class="card" style="max-width:400px; margin:auto;">
+      <h3>Outlet Staff Login</h3>
+      <input type="text" id="outUser" placeholder="Outlet Username (e.g. chai)" />
+      <input type="password" id="outPass" placeholder="Password (e.g. 123)" />
+      <button class="btn" onclick="loginOutlet()">Login to Outlet</button>
+    </div>
+
+    <div id="outletDashboard" class="hidden">
+      <div class="card" style="display:flex; justify-content:space-between; align-items:center;">
+        <div>
+          <h3 style="margin:0;" id="outletHeaderName">Outlet Orders</h3>
+          <small>Auto-refreshes every 10 seconds</small>
+        </div>
+        <div>
+          <button class="btn btn-sm" onclick="loadOutletOrders()">Refresh</button>
+          <button class="btn btn-gray btn-sm" onclick="logoutOutlet()">Logout</button>
+        </div>
+      </div>
+      <div id="outletOrdersList" class="grid"></div>
+    </div>
+  </div>
+
+  <!-- ================= MASTER ADMIN PANEL ================= -->
+  <div id="panelAdmin" class="hidden">
+    <div id="adminLoginBox" class="card" style="max-width:400px; margin:auto;">
+      <h3>Master Admin Login</h3>
+      <input type="text" id="admUser" placeholder="Username (admin)" />
+      <input type="password" id="admPass" placeholder="Password" />
+      <button class="btn" onclick="loginAdmin()">Login as Admin</button>
+    </div>
+
+    <div id="adminDashboard" class="hidden">
+      <div class="card" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+        <h3 style="margin:0;">Master Admin Dashboard</h3>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <a href="/api/admin/report.csv" class="btn btn-green btn-sm" style="text-decoration:none;">Download CSV Report</a>
+          <button class="btn btn-red btn-sm" onclick="resetOrders()">Clear All Orders</button>
+          <button class="btn btn-gray btn-sm" onclick="logoutAdmin()">Logout</button>
+        </div>
+      </div>
+
+      <!-- Manage Outlets -->
+      <div class="card">
+        <h4>Manage Outlets (Add / Remove Counter)</h4>
+        <div class="grid">
+          <input type="text" id="newOutletName" placeholder="Outlet Name (e.g. Juice Bar)" />
+          <input type="text" id="newOutletUser" placeholder="Login Username" />
+          <input type="text" id="newOutletPass" placeholder="Login Password" />
+        </div>
+        <button class="btn" onclick="addOutlet()">Add Outlet</button>
+        <div id="adminOutletsList" style="margin-top:14px;"></div>
+      </div>
+
+      <!-- Manage Menu Items -->
+      <div class="card">
+        <h4>Manage Menu Items</h4>
+        <div class="grid">
+          <select id="menuOutletSelect"></select>
+          <input type="text" id="newItemName" placeholder="Item Name (e.g. Cold Coffee)" />
+          <input type="number" id="newItemPrice" placeholder="Price in ₹ (e.g. 90)" />
+        </div>
+        <button class="btn" onclick="addMenuItem()">Add Menu Item</button>
+        <div id="adminMenuList" style="margin-top:14px;"></div>
+      </div>
+
+      <!-- All Live Orders -->
+      <div class="card">
+        <h4>All Live Orders <button class="btn btn-sm" onclick="loadAdminOrders()">Refresh</button></h4>
+        <div id="adminOrdersList" class="grid"></div>
+      </div>
+
+      <!-- Security -->
+      <div class="card">
+        <h4>Change Master Admin Password</h4>
+        <div style="display:flex; gap:8px;">
+          <input type="password" id="newAdminPass" placeholder="New Admin Password" style="margin:0;" />
+          <button class="btn btn-red" onclick="changeAdminPassword()">Update Password</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  let storefront = { outlets: [], menu: [] };
+  let cart = [];
+  let currentOutlet = null;
+  let outletTimer = null;
+
+  function showTab(tab) {
+    ['Guest', 'Outlet', 'Admin'].forEach(t => {
+      document.getElementById('panel' + t).classList.add('hidden');
+      document.getElementById('tab' + t).classList.remove('active');
+    });
+    document.getElementById('panel' + tab.charAt(0).toUpperCase() + tab.slice(1)).classList.remove('hidden');
+    document.getElementById('tab' + tab.charAt(0).toUpperCase() + tab.slice(1)).classList.add('active');
+    if (tab === 'guest') loadStorefront();
+  }
+
+  async function loadStorefront() {
+    const res = await fetch('/api/storefront');
+    storefront = await res.json();
+
+    const container = document.getElementById('menuContainer');
+    if (!storefront.outlets.length) {
+      container.innerHTML = '<p>No outlets active yet.</p>';
+      return;
+    }
+
+    container.innerHTML = storefront.outlets.map(outlet => {
+      const items = storefront.menu.filter(m => m.outletId === outlet.id);
+      return `
+        <div style="margin-bottom:18px;">
+          <h4 style="margin:0 0 8px; color:#2563eb;">${outlet.name}</h4>
+          ${items.length ? items.map(m => `
+            <div class="menu-row">
+              <div><strong>${m.name}</strong><br><small>₹${m.price}</small></div>
+              <button class="btn btn-sm" onclick="addToCart('${m.id}')">+ Add</button>
+            </div>
+          `).join('') : '<small>No items added yet.</small>'}
+        </div>
+      `;
+    }).join('');
+  }
+
+  function addToCart(menuId) {
+    const item = storefront.menu.find(m => m.id === menuId);
+    const existing = cart.find(c => c.id === menuId);
+    if (existing) existing.qty += 1;
+    else cart.push({ ...item, qty: 1 });
+    renderCart();
+  }
+
+  function updateQty(menuId, delta) {
+    const idx = cart.findIndex(c => c.id === menuId);
+    if (idx === -1) return;
+    cart[idx].qty += delta;
+    if (cart[idx].qty <= 0) cart.splice(idx, 1);
+    renderCart();
+  }
+
+  function renderCart() {
+    const el = document.getElementById('cartItems');
+    if (!cart.length) {
+      el.innerHTML = 'Cart is empty.';
+      document.getElementById('cartTotal').innerText = '0';
+      return;
+    }
+    let total = 0;
+    el.innerHTML = cart.map(c => {
+      total += c.price * c.qty;
+      return `
+        <div class="menu-row">
+          <div>${c.name} (₹${c.price} x ${c.qty})</div>
+          <div>
+            <button class="btn btn-gray btn-sm" onclick="updateQty('${c.id}', -1)">-</button>
+            <button class="btn btn-sm" onclick="updateQty('${c.id}', 1)">+</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+    document.getElementById('cartTotal').innerText = total;
+  }
+
+  async function placeOrder() {
+    const guestName = document.getElementById('guestName').value.trim();
+    const guestPhone = document.getElementById('guestPhone').value.trim();
+    const tableOrNote = document.getElementById('tableOrNote').value.trim();
+    if (!guestName || !cart.length) return alert('Please add items and enter your name.');
+
+    const res = await fetch('/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ guestName, guestPhone, tableOrNote, items: cart })
+    });
+    const data = await res.json();
+    if (!data.success) return alert(data.error || 'Order failed');
+
+    cart = [];
+    renderCart();
+    const box = document.getElementById('orderConfirmation');
+    box.classList.remove('hidden');
+    box.innerHTML = `
+      <h3 style="margin-top:0; color:#065f46;">Order Placed Successfully!</h3>
+      <p>Please show your Token Number at the counter and pay manually:</p>
+      ${data.orders.map(o => `<p><strong>${o.outletName}: Token ${o.token}</strong> — Amount: <strong>₹${o.total}</strong></p>`).join('')}
+    `;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  // OUTLET LOGIC
+  async function loginOutlet() {
+    const username = document.getElementById('outUser').value.trim();
+    const password = document.getElementById('outPass').value.trim();
+    const res = await fetch('/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: 'outlet', username, password })
+    });
+    const data = await res.json();
+    if (!data.success) return alert(data.error);
+
+    currentOutlet = data.outlet;
+    document.getElementById('outletLoginBox').classList.add('hidden');
+    document.getElementById('outletDashboard').classList.remove('hidden');
+    document.getElementById('outletHeaderName').innerText = currentOutlet.name + ' - Live Orders';
+    loadOutletOrders();
+    outletTimer = setInterval(loadOutletOrders, 10000);
+  }
+
+  function logoutOutlet() {
+    currentOutlet = null;
+    clearInterval(outletTimer);
+    document.getElementById('outletLoginBox').classList.remove('hidden');
+    document.getElementById('outletDashboard').classList.add('hidden');
+  }
+
+  async function loadOutletOrders() {
+    if (!currentOutlet) return;
+    const res = await fetch('/api/orders?outletId=' + currentOutlet.id);
+    const orders = await res.json();
+    document.getElementById('outletOrdersList').innerHTML = orders.length ? orders.map(o => renderOrderCard(o, true)).join('') : '<p>No orders yet.</p>';
+  }
+
+  function renderOrderCard(o, canEdit) {
+    return `
+      <div class="card" style="border-left:4px solid #2563eb;">
+        <div style="display:flex; justify-content:space-between;">
+          <strong>Token ${o.token}</strong>
+          <span class="badge badge-status">${o.orderStatus}</span>
+        </div>
+        <small>${o.outletName} | ${o.createdAt}</small>
+        <p style="margin:8px 0;"><strong>${o.guestName}</strong> (${o.guestPhone})<br><small>Note: ${o.tableOrNote}</small></p>
+        <ul style="padding-left:18px; margin:6px 0;">
+          ${o.items.map(i => `<li>${i.name} x ${i.qty} (₹${i.price * i.qty})</li>`).join('')}
+        </ul>
+        <p><strong>Total: ₹${o.total}</strong> <span class="badge ${o.paymentStatus === 'Paid' ? 'badge-paid' : 'badge-pending'}">${o.paymentStatus}</span></p>
+        ${canEdit ? `
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            ${o.paymentStatus !== 'Paid' ? `<button class="btn btn-green btn-sm" onclick="updateOrder('${o.id}', null, 'Paid')">Mark Paid</button>` : ''}
+            <button class="btn btn-sm" onclick="updateOrder('${o.id}', 'Preparing', null)">Preparing</button>
+            <button class="btn btn-sm" onclick="updateOrder('${o.id}', 'Ready', null)">Ready</button>
+            <button class="btn btn-gray btn-sm" onclick="updateOrder('${o.id}', 'Completed', null)">Done</button>
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }
+
+  async function updateOrder(id, orderStatus, paymentStatus) {
+    await fetch('/api/orders/' + id, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderStatus, paymentStatus })
+    });
+    loadOutletOrders();
+  }
+
+  // ADMIN LOGIC
+  async function loginAdmin() {
+    const username = document.getElementById('admUser').value.trim();
+    const password = document.getElementById('admPass').value.trim();
+    const res = await fetch('/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: 'admin', username, password })
+    });
+    const data = await res.json();
+    if (!data.success) return alert(data.error);
+
+    document.getElementById('adminLoginBox').classList.add('hidden');
+    document.getElementById('adminDashboard').classList.remove('hidden');
+    loadAdminState();
+    loadAdminOrders();
+  }
+
+  function logoutAdmin() {
+    document.getElementById('adminLoginBox').classList.remove('hidden');
+    document.getElementById('adminDashboard').classList.add('hidden');
+  }
+
+  async function loadAdminState() {
+    const res = await fetch('/api/admin/state');
+    const state = await res.json();
+
+    document.getElementById('adminOutletsList').innerHTML = state.outlets.length ? state.outlets.map(o => `
+      <div class="menu-row">
+        <div><strong>${o.name}</strong> <small>(User: ${o.username} | Pass: ${o.password})</small></div>
+        <button class="btn btn-red btn-sm" onclick="deleteOutlet('${o.id}', '${o.name.replace(/'/g, "\\'")}')">Remove</button>
+      </div>
+    `).join('') : '<small>No outlets added yet.</small>';
+
+    document.getElementById('menuOutletSelect').innerHTML = state.outlets.length
+      ? state.outlets.map(o => `<option value="${o.id}">${o.name}</option>`).join('')
+      : '<option value="">Add an outlet first</option>';
+
+    document.getElementById('adminMenuList').innerHTML = state.menu.map(m => {
+      const out = state.outlets.find(o => o.id === m.outletId);
+      return `
+        <div class="menu-row">
+          <div><strong>${m.name}</strong> (₹${m.price}) — <small>${out ? out.name : ''}</small></div>
+          <button class="btn btn-red btn-sm" onclick="deleteMenu('${m.id}')">Delete</button>
+        </div>
+      `;
+    }).join('');
+  }
+
+  async function addOutlet() {
+    const name = document.getElementById('newOutletName').value.trim();
+    const username = document.getElementById('newOutletUser').value.trim();
+    const password = document.getElementById('newOutletPass').value.trim();
+    if (!name || !username || !password) return alert('Fill all outlet fields');
+
+    const res = await fetch('/api/admin/outlets', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, username, password })
+    });
+    const data = await res.json();
+    if (!data.success) return alert(data.error || 'Could not add outlet');
+
+    document.getElementById('newOutletName').value = '';
+    document.getElementById('newOutletUser').value = '';
+    document.getElementById('newOutletPass').value = '';
+    await loadAdminState();
+    await loadStorefront();
+  }
+
+  async function deleteOutlet(outletId, outletName) {
+    if (!confirm(`Remove outlet "${outletName}"? Iske menu items bhi remove ho jaayenge.`)) return;
+    await fetch('/api/admin/outlets/' + outletId, { method: 'DELETE' });
+    await loadAdminState();
+    await loadStorefront();
+  }
+
+  async function addMenuItem() {
+    const outletId = document.getElementById('menuOutletSelect').value;
+    const name = document.getElementById('newItemName').value.trim();
+    const price = document.getElementById('newItemPrice').value;
+    if (!outletId || !name || !price) return alert('Fill all menu fields');
+
+    await fetch('/api/admin/menu', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ outletId, name, price })
+    });
+    document.getElementById('newItemName').value = '';
+    document.getElementById('newItemPrice').value = '';
+    await loadAdminState();
+    await loadStorefront();
+  }
+
+  async function deleteMenu(id) {
+    await fetch('/api/admin/menu/' + id, { method: 'DELETE' });
+    await loadAdminState();
+    await loadStorefront();
+  }
+
+  async function loadAdminOrders() {
+    const res = await fetch('/api/orders');
+    const orders = await res.json();
+    document.getElementById('adminOrdersList').innerHTML = orders.length ? orders.map(o => renderOrderCard(o, false)).join('') : '<p>No orders yet.</p>';
+  }
+
+  async function resetOrders() {
+    if (!confirm('Purane sabhi orders clear karke Token #101 se naya start karein? (Pehle CSV report download kar lein)')) return;
+    await fetch('/api/admin/reset-orders', { method: 'POST' });
+    loadAdminOrders();
+    alert('All orders cleared! Next order Token #101 se start hoga.');
+  }
+
+  async function changeAdminPassword() {
+    const newPassword = document.getElementById('newAdminPass').value.trim();
+    const res = await fetch('/api/admin/password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ newPassword })
+    });
+    const data = await res.json();
+    if (data.success) {
+      alert('Admin password updated!');
+      document.getElementById('newAdminPass').value = '';
+    }
+  }
+
+  loadStorefront();
+</script>
+</body>
+</html>
