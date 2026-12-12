@@ -158,8 +158,8 @@
   let currentOutlet = null;
   let outletTimer = null;
 
-  const urlParams = new URLSearchParams(window.location.search);
-  const isGuestOnly = urlParams.get('guest') === '1' || urlParams.get('view') === 'guest';
+  // Hamesha sirf Guest View dikhane ke liye true rakha gaya hai
+  const isGuestOnly = true;
 
   function applyGuestOnlyMode() {
     if (!isGuestOnly) return;
