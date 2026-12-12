@@ -26,6 +26,7 @@
     .badge-status { background: #dbeafe; color: #1e40af; }
     .hidden { display: none !important; }
     .menu-row { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #f3f4f6; padding: 10px 0; gap: 10px; }
+    .menu-thumb { width: 58px; height: 58px; object-fit: cover; border-radius: 8px; border: 1px solid #e5e7eb; flex-shrink: 0; }
     .token-box { background: #ecfdf5; border: 2px solid #10b981; padding: 16px; border-radius: 10px; margin-bottom: 16px; }
   </style>
 </head>
@@ -119,12 +120,15 @@
 
       <!-- Manage Menu Items -->
       <div class="card">
-        <h4>Manage Menu Items</h4>
+        <h4>Manage Menu Items (With Photo URL or Upload)</h4>
         <div class="grid">
           <select id="menuOutletSelect"></select>
           <input type="text" id="newItemName" placeholder="Item Name (e.g. Cold Coffee)" />
           <input type="number" id="newItemPrice" placeholder="Price in ₹ (e.g. 90)" />
+          <input type="text" id="newItemImageUrl" placeholder="Photo URL (https://...jpg) - Optional" />
+          <input type="file" id="newItemImageFile" accept="image/*" />
         </div>
+        <small style="display:block; margin-bottom:10px; color:#4b5563;">Photo URL daalein ya file select karein (dono dein toh file upload priority lega).</small>
         <button class="btn" onclick="addMenuItem()">Add Menu Item</button>
         <div id="adminMenuList" style="margin-top:14px;"></div>
       </div>
@@ -155,7 +159,7 @@
   let outletTimer = null;
 
   const urlParams = new URLSearchParams(window.location.search);
-  const isGuestOnly = urlParams.get('guest') === '1';
+  const isGuestOnly = urlParams.get('guest') === '1' || urlParams.get('view') === 'guest';
 
   function applyGuestOnlyMode() {
     if (!isGuestOnly) return;
@@ -193,7 +197,10 @@
           <h4 style="margin:0 0 8px; color:#2563eb;">${outlet.name}</h4>
           ${items.length ? items.map(m => `
             <div class="menu-row">
-              <div><strong>${m.name}</strong><br><small>₹${m.price}</small></div>
+              <div style="display:flex; align-items:center; gap:12px;">
+                ${m.image ? `<img src="${m.image}" alt="${m.name}" class="menu-thumb" onerror="this.style.display='none'" />` : ''}
+                <div><strong>${m.name}</strong><br><small>₹${m.price}</small></div>
+              </div>
               <button class="btn btn-sm" onclick="addToCart('${m.id}')">+ Add</button>
             </div>
           `).join('') : '<small>No items added yet.</small>'}
@@ -204,6 +211,7 @@
 
   function addToCart(menuId) {
     const item = storefront.menu.find(m => m.id === menuId);
+    if (!item) return;
     const existing = cart.find(c => c.id === menuId);
     if (existing) existing.qty += 1;
     else cart.push({ ...item, qty: 1 });
@@ -379,11 +387,57 @@
       const out = state.outlets.find(o => o.id === m.outletId);
       return `
         <div class="menu-row">
-          <div><strong>${m.name}</strong> (₹${m.price}) — <small>${out ? out.name : ''}</small></div>
+          <div style="display:flex; align-items:center; gap:10px;">
+            ${m.image ? `<img src="${m.image}" alt="${m.name}" class="menu-thumb" onerror="this.style.display='none'" />` : ''}
+            <div><strong>${m.name}</strong> (₹${m.price}) — <small>${out ? out.name : ''}</small></div>
+          </div>
           <button class="btn btn-red btn-sm" onclick="deleteMenu('${m.id}')">Delete</button>
         </div>
       `;
     }).join('');
+  }
+
+  function fileToBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function addMenuItem() {
+    const outletId = document.getElementById('menuOutletSelect').value;
+    const name = document.getElementById('newItemName').value.trim();
+    const price = document.getElementById('newItemPrice').value;
+    const imageUrl = document.getElementById('newItemImageUrl').value.trim();
+    const fileInput = document.getElementById('newItemImageFile');
+    const file = fileInput && fileInput.files && fileInput.files[0];
+
+    if (!outletId || !name || !price) return alert('Fill all menu fields');
+
+    let image = imageUrl;
+    if (file) {
+      if (file.size > 2 * 1024 * 1024) {
+        return alert('Photo 2MB se chhoti rakhein.');
+      }
+      image = await fileToBase64(file);
+    }
+
+    const res = await fetch('/api/admin/menu', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ outletId, name, price, image })
+    });
+    const data = await res.json();
+    if (!data.success) return alert(data.error || 'Could not add item');
+
+    document.getElementById('newItemName').value = '';
+    document.getElementById('newItemPrice').value = '';
+    document.getElementById('newItemImageUrl').value = '';
+    if (fileInput) fileInput.value = '';
+    await loadAdminState();
+    await loadStorefront();
   }
 
   async function addOutlet() {
@@ -410,23 +464,6 @@
   async function deleteOutlet(outletId, outletName) {
     if (!confirm(`Remove outlet "${outletName}"? Iske menu items bhi remove ho jaayenge.`)) return;
     await fetch('/api/admin/outlets/' + outletId, { method: 'DELETE' });
-    await loadAdminState();
-    await loadStorefront();
-  }
-
-  async function addMenuItem() {
-    const outletId = document.getElementById('menuOutletSelect').value;
-    const name = document.getElementById('newItemName').value.trim();
-    const price = document.getElementById('newItemPrice').value;
-    if (!outletId || !name || !price) return alert('Fill all menu fields');
-
-    await fetch('/api/admin/menu', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ outletId, name, price })
-    });
-    document.getElementById('newItemName').value = '';
-    document.getElementById('newItemPrice').value = '';
     await loadAdminState();
     await loadStorefront();
   }

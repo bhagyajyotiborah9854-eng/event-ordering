@@ -6,237 +6,268 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const DATA_FILE = path.join(__dirname, 'data.json');
 
-app.use(express.json());
+app.use(express.json({ limit: '5mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-function loadData() {
+const defaultData = {
+  admin: { username: 'admin', password: '123' },
+  outlets: [
+    { id: 'out-1', name: 'Chai & Snacks', username: 'chai', password: '123' }
+  ],
+  menu: [
+    { id: 'm-1', outletId: 'out-1', name: 'Masala Chai', price: 20, image: '' },
+    { id: 'm-2', outletId: 'out-1', name: 'Samosa', price: 30, image: '' }
+  ],
+  orders: [],
+  nextToken: 101
+};
+
+function readData() {
   if (!fs.existsSync(DATA_FILE)) {
-    const initialData = {
-      adminPassword: 'ChangeThis123!',
-      outlets: [
-        { id: 'out-1', name: 'Chai & Snacks Counter', username: 'chai', password: '123' },
-        { id: 'out-2', name: 'Biryani & Grill House', username: 'biryani', password: '123' }
-      ],
-      menu: [
-        { id: 'm-1', outletId: 'out-1', name: 'Masala Chai', price: 30, available: true },
-        { id: 'm-2', outletId: 'out-1', name: 'Veg Puff (2 pcs)', price: 60, available: true },
-        { id: 'm-3', outletId: 'out-2', name: 'Chicken Dum Biryani', price: 220, available: true },
-        { id: 'm-4', outletId: 'out-2', name: 'Paneer Tikka Roll', price: 140, available: true }
-      ],
-      orders: [],
-      tokenCounter: 100
-    };
-    fs.writeFileSync(DATA_FILE, JSON.stringify(initialData, null, 2));
+    fs.writeFileSync(DATA_FILE, JSON.stringify(defaultData, null, 2));
+    return JSON.parse(JSON.stringify(defaultData));
   }
-  const parsed = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
-  parsed.outlets = parsed.outlets || [];
-  parsed.menu = parsed.menu || [];
-  parsed.orders = parsed.orders || [];
-  parsed.tokenCounter = parsed.tokenCounter || 100;
-  return parsed;
+  try {
+    const raw = fs.readFileSync(DATA_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    return {
+      admin: parsed.admin || { ...defaultData.admin },
+      outlets: Array.isArray(parsed.outlets) ? parsed.outlets : [],
+      menu: Array.isArray(parsed.menu) ? parsed.menu : [],
+      orders: Array.isArray(parsed.orders) ? parsed.orders : [],
+      nextToken: typeof parsed.nextToken === 'number' ? parsed.nextToken : 101
+    };
+  } catch (err) {
+    return JSON.parse(JSON.stringify(defaultData));
+  }
 }
 
-function saveData(data) {
+function writeData(data) {
   fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
 }
 
-// Guest Menu & Outlets
 app.get('/api/storefront', (req, res) => {
-  const data = loadData();
-  const outlets = data.outlets.map(({ id, name }) => ({ id, name }));
-  const menu = data.menu.filter(m => m.available !== false);
-  res.json({ outlets, menu });
+  const db = readData();
+  const safeOutlets = db.outlets.map(o => ({ id: o.id, name: o.name }));
+  res.json({ outlets: safeOutlets, menu: db.menu });
 });
 
-// Place Order
-app.post('/api/orders', (req, res) => {
-  const { guestName, guestPhone, tableOrNote, items } = req.body;
-  if (!guestName || !items || !items.length) {
-    return res.status(400).json({ error: 'Name aur kam se kam 1 item zaroori hai.' });
-  }
-
-  const data = loadData();
-  const groupedByOutlet = {};
-  items.forEach(item => {
-    if (!groupedByOutlet[item.outletId]) groupedByOutlet[item.outletId] = [];
-    groupedByOutlet[item.outletId].push(item);
-  });
-
-  const createdOrders = [];
-  Object.keys(groupedByOutlet).forEach(outletId => {
-    data.tokenCounter += 1;
-    const outletItems = groupedByOutlet[outletId];
-    const total = outletItems.reduce((sum, i) => sum + i.price * i.qty, 0);
-    const outlet = data.outlets.find(o => o.id === outletId);
-
-    const newOrder = {
-      id: 'ORD-' + Date.now() + '-' + Math.floor(Math.random() * 100),
-      token: '#' + data.tokenCounter,
-      outletId,
-      outletName: outlet ? outlet.name : 'Outlet',
-      guestName,
-      guestPhone: guestPhone || '-',
-      tableOrNote: tableOrNote || 'Counter Pickup',
-      items: outletItems,
-      total,
-      paymentStatus: 'Pending',
-      orderStatus: 'New',
-      createdAt: new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
-    };
-    data.orders.unshift(newOrder);
-    createdOrders.push(newOrder);
-  });
-
-  saveData(data);
-  res.json({ success: true, orders: createdOrders });
-});
-
-// Login
 app.post('/api/login', (req, res) => {
-  const { role, username, password } = req.body;
-  const data = loadData();
+  const { role, username, password } = req.body || {};
+  const db = readData();
 
   if (role === 'admin') {
-    if (username === 'admin' && password === data.adminPassword) {
-      return res.json({ success: true, role: 'admin' });
+    if (username === db.admin.username && password === db.admin.password) {
+      return res.json({ success: true });
     }
-    return res.status(401).json({ error: 'Invalid Admin password' });
+    return res.json({ success: false, error: 'Invalid admin credentials' });
   }
 
   if (role === 'outlet') {
-    const outlet = data.outlets.find(o => o.username === username && o.password === password);
-    if (outlet) {
-      return res.json({ success: true, role: 'outlet', outlet: { id: outlet.id, name: outlet.name } });
+    const found = db.outlets.find(o => o.username === username && o.password === password);
+    if (found) {
+      return res.json({ success: true, outlet: { id: found.id, name: found.name } });
     }
-    return res.status(401).json({ error: 'Invalid Outlet username or password' });
+    return res.json({ success: false, error: 'Invalid outlet credentials' });
   }
 
-  res.status(400).json({ error: 'Invalid role' });
+  res.json({ success: false, error: 'Invalid login role' });
 });
 
-// Get Orders
-app.get('/api/orders', (req, res) => {
-  const { outletId } = req.query;
-  const data = loadData();
-  let orders = data.orders;
-  if (outletId) orders = orders.filter(o => o.outletId === outletId);
-  res.json(orders);
-});
-
-// Update Order
-app.patch('/api/orders/:id', (req, res) => {
-  const { orderStatus, paymentStatus } = req.body;
-  const data = loadData();
-  const order = data.orders.find(o => o.id === req.params.id);
-  if (!order) return res.status(404).json({ error: 'Order not found' });
-
-  if (orderStatus) order.orderStatus = orderStatus;
-  if (paymentStatus) order.paymentStatus = paymentStatus;
-  saveData(data);
-  res.json({ success: true, order });
-});
-
-// Admin State
 app.get('/api/admin/state', (req, res) => {
-  const data = loadData();
-  res.json({
-    outlets: data.outlets,
-    menu: data.menu
-  });
+  const db = readData();
+  res.json({ outlets: db.outlets, menu: db.menu });
 });
 
-// Admin: Add Outlet
 app.post('/api/admin/outlets', (req, res) => {
-  const { name, username, password } = req.body;
+  const { name, username, password } = req.body || {};
   if (!name || !username || !password) {
-    return res.status(400).json({ error: 'Outlet name, username aur password sab bharein.' });
+    return res.json({ success: false, error: 'All fields required' });
   }
-  const data = loadData();
+  const db = readData();
+  if (db.outlets.some(o => o.username === username)) {
+    return res.json({ success: false, error: 'Username already exists' });
+  }
   const newOutlet = {
     id: 'out-' + Date.now(),
-    name: name.trim(),
-    username: username.trim(),
-    password: password.trim()
+    name: String(name).trim(),
+    username: String(username).trim(),
+    password: String(password).trim()
   };
-  data.outlets.push(newOutlet);
-  saveData(data);
+  db.outlets.push(newOutlet);
+  writeData(db);
   res.json({ success: true, outlet: newOutlet });
 });
 
-// Admin: Remove Outlet
 app.delete('/api/admin/outlets/:id', (req, res) => {
-  const outletId = req.params.id;
-  const data = loadData();
-  data.outlets = data.outlets.filter(o => o.id !== outletId);
-  data.menu = data.menu.filter(m => m.outletId !== outletId);
-  saveData(data);
+  const db = readData();
+  db.outlets = db.outlets.filter(o => o.id !== req.params.id);
+  db.menu = db.menu.filter(m => m.outletId !== req.params.id);
+  writeData(db);
   res.json({ success: true });
 });
 
-// Admin: Add Menu Item
 app.post('/api/admin/menu', (req, res) => {
-  const { outletId, name, price } = req.body;
-  if (!outletId || !name || !price) {
-    return res.status(400).json({ error: 'Outlet, item name aur price sab bharein.' });
+  const { outletId, name, price, image } = req.body || {};
+  const numericPrice = Number(price);
+  if (!outletId || !name || isNaN(numericPrice) || numericPrice < 0) {
+    return res.json({ success: false, error: 'Valid outlet, name, and price required' });
   }
-  const data = loadData();
-  const item = {
-    id: 'm-' + Date.now(),
+  const db = readData();
+  const outlet = db.outlets.find(o => o.id === outletId);
+  if (!outlet) {
+    return res.json({ success: false, error: 'Outlet not found' });
+  }
+  const cleanImage = typeof image === 'string' ? image.trim() : '';
+  const newItem = {
+    id: 'm-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
     outletId,
-    name: name.trim(),
-    price: Number(price),
-    available: true
+    name: String(name).trim(),
+    price: numericPrice,
+    image: cleanImage
   };
-  data.menu.push(item);
-  saveData(data);
-  res.json({ success: true, item });
+  db.menu.push(newItem);
+  writeData(db);
+  res.json({ success: true, item: newItem });
 });
 
-// Admin: Delete Menu Item
 app.delete('/api/admin/menu/:id', (req, res) => {
-  const data = loadData();
-  data.menu = data.menu.filter(m => m.id !== req.params.id);
-  saveData(data);
+  const db = readData();
+  db.menu = db.menu.filter(m => m.id !== req.params.id);
+  writeData(db);
   res.json({ success: true });
 });
 
-// Admin: Clear All Orders (Reset Tokens)
+app.post('/api/orders', (req, res) => {
+  const { guestName, guestPhone, tableOrNote, items } = req.body || {};
+  if (!guestName || !Array.isArray(items) || !items.length) {
+    return res.json({ success: false, error: 'Guest name and cart items required' });
+  }
+
+  const db = readData();
+  const groupedByOutlet = {};
+
+  for (const item of items) {
+    const menuItem = db.menu.find(m => m.id === item.id);
+    if (!menuItem) continue;
+    const qty = Math.max(1, parseInt(item.qty, 10) || 1);
+    const outlet = db.outlets.find(o => o.id === menuItem.outletId);
+    if (!outlet) continue;
+
+    if (!groupedByOutlet[outlet.id]) {
+      groupedByOutlet[outlet.id] = {
+        outletId: outlet.id,
+        outletName: outlet.name,
+        items: [],
+        total: 0
+      };
+    }
+    groupedByOutlet[outlet.id].items.push({
+      id: menuItem.id,
+      name: menuItem.name,
+      price: menuItem.price,
+      qty
+    });
+    groupedByOutlet[outlet.id].total += menuItem.price * qty;
+  }
+
+  const groups = Object.values(groupedByOutlet);
+  if (!groups.length) {
+    return res.json({ success: false, error: 'No valid menu items in cart' });
+  }
+
+  const createdOrders = [];
+  const nowStr = new Date().toLocaleString('en-IN');
+
+  for (const g of groups) {
+    const order = {
+      id: 'ord-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+      token: '#' + db.nextToken,
+      outletId: g.outletId,
+      outletName: g.outletName,
+      guestName: String(guestName).trim(),
+      guestPhone: String(guestPhone || '').trim(),
+      tableOrNote: String(tableOrNote || '').trim(),
+      items: g.items,
+      total: g.total,
+      paymentStatus: 'Pending',
+      orderStatus: 'New',
+      createdAt: nowStr
+    };
+    db.nextToken += 1;
+    db.orders.unshift(order);
+    createdOrders.push(order);
+  }
+
+  writeData(db);
+  res.json({ success: true, orders: createdOrders });
+});
+
+app.get('/api/orders', (req, res) => {
+  const db = readData();
+  const { outletId } = req.query;
+  if (outletId) {
+    return res.json(db.orders.filter(o => o.outletId === outletId));
+  }
+  res.json(db.orders);
+});
+
+app.patch('/api/orders/:id', (req, res) => {
+  const { orderStatus, paymentStatus } = req.body || {};
+  const db = readData();
+  const order = db.orders.find(o => o.id === req.params.id);
+  if (!order) return res.status(404).json({ success: false, error: 'Order not found' });
+
+  if (orderStatus) order.orderStatus = orderStatus;
+  if (paymentStatus) order.paymentStatus = paymentStatus;
+
+  writeData(db);
+  res.json({ success: true, order });
+});
+
 app.post('/api/admin/reset-orders', (req, res) => {
-  const data = loadData();
-  data.orders = [];
-  data.tokenCounter = 100;
-  saveData(data);
+  const db = readData();
+  db.orders = [];
+  db.nextToken = 101;
+  writeData(db);
   res.json({ success: true });
 });
 
-// Admin: Change Password
 app.post('/api/admin/password', (req, res) => {
-  const { newPassword } = req.body;
-  if (!newPassword || newPassword.length < 4) return res.status(400).json({ error: 'Password kam se kam 4 characters ka rakhein' });
-  const data = loadData();
-  data.adminPassword = newPassword;
-  saveData(data);
+  const { newPassword } = req.body || {};
+  if (!newPassword) return res.json({ success: false, error: 'Password required' });
+  const db = readData();
+  db.admin.password = String(newPassword).trim();
+  writeData(db);
   res.json({ success: true });
 });
 
-// Admin: Download CSV Report
 app.get('/api/admin/report.csv', (req, res) => {
-  const data = loadData();
-  const rows = [
-    ['Token', 'Time', 'Outlet', 'Guest Name', 'Phone', 'Table/Note', 'Items', 'Total (INR)', 'Payment Status', 'Order Status']
-  ];
-  data.orders.forEach(o => {
-    const itemsText = o.items.map(i => `${i.name} x${i.qty}`).join(' | ');
-    rows.push([
-      o.token, `"${o.createdAt}"`, `"${o.outletName}"`, `"${o.guestName}"`,
-      `"${o.guestPhone}"`, `"${o.tableOrNote}"`, `"${itemsText}"`,
-      o.total, o.paymentStatus, o.orderStatus
-    ]);
-  });
-  const csv = rows.map(r => r.join(',')).join('\n');
+  const db = readData();
+  const headers = ['Token', 'Outlet', 'Guest Name', 'Phone', 'Note', 'Items', 'Total', 'Payment Status', 'Order Status', 'Created At'];
+  const rows = db.orders.map(o => [
+    o.token,
+    o.outletName,
+    o.guestName,
+    o.guestPhone,
+    o.tableOrNote,
+    o.items.map(i => `${i.name} x${i.qty}`).join('; '),
+    o.total,
+    o.paymentStatus,
+    o.orderStatus,
+    o.createdAt
+  ]);
+
+  const csvContent = [headers, ...rows]
+    .map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','))
+    .join('\n');
+
   res.setHeader('Content-Type', 'text/csv');
   res.setHeader('Content-Disposition', 'attachment; filename="orders-report.csv"');
-  res.send(csv);
+  res.send(csvContent);
 });
 
-app.listen(PORT, () => console.log(`Server running on http://localhost:${PORT}`));
+app.listen(PORT, () => {
+  console.log(`Server running on http://localhost:${PORT}`);
+});
+
